@@ -46,6 +46,10 @@ class ProviderExtension(ABC):
     def details(self, movie: ProviderMovie) -> ProviderMovie:
         return movie
 
+    def healthcheck(self) -> tuple[bool, str]:
+        """Return connectivity/status information for diagnostics."""
+        return True, "ready"
+
     @abstractmethod
     def sources(self, movie: ProviderMovie) -> Sequence[PlaybackSource]:
         raise NotImplementedError

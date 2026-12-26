@@ -3,7 +3,7 @@ from unittest.mock import Mock
 import requests
 
 from broflixx.models import Video
-from broflixx.providers.archive import InternetArchiveProvider
+from broflixx.providers.archive import InternetArchiveExtension, InternetArchiveProvider
 
 
 def response(payload):
@@ -35,3 +35,25 @@ def test_archive_handles_no_mp4():
     session = Mock()
     session.get.return_value = response({"files": [{"name": "readme.txt", "format": "Text"}]})
     assert InternetArchiveProvider(session=session).get_stream(Video("x", "x", "Internet Archive")) is None
+
+
+def test_archive_extension_parses_metadata_subtitles_and_accessibility():
+    session = Mock()
+    metadata = {"metadata": {"title": "Film", "year": "1940", "language": "en", "license": "Public Domain"}, "files": [
+        {"name": "film_512kb.mp4", "format": "VBR MP4", "size": "100"},
+        {"name": "film_720.mp4", "format": "MPEG4", "height": 720, "size": "1000"},
+        {"name": "film.en.vtt", "format": "WebVTT"},
+    ]}
+    search_response = response({"response": {"docs": [{"identifier": "film", "title": "Film", "year": "1940"}]}})
+    get_response = response(metadata)
+    head_response = Mock(status_code=206)
+    session.get.side_effect = [search_response, get_response]
+    session.head.return_value = head_response
+    extension = InternetArchiveExtension(session=session)
+    movie = extension.details(extension.search("film")[0])
+    source = extension.sources(movie)[0]
+    assert source.url.endswith("film_720.mp4")
+    assert source.quality == "720p"
+    assert source.subtitles[0].endswith("film.en.vtt")
+    assert source.playable is True
+    session.head.assert_called_once()

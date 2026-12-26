@@ -11,7 +11,7 @@ from broflixx.extension import PlaybackSource
 from broflixx.library import MovieLibrary
 from broflixx.models import Movie, Video
 from broflixx.movie_api import MovieAPIError, TMDBClient
-from broflixx.playback import INSTALL, play, play_source
+from broflixx.playback import INSTALL, open_source, play, play_source
 from broflixx.provider_manager import ProviderManager
 from broflixx.storage import Library
 
@@ -54,6 +54,9 @@ def play_source_command(source_id: str, window: bool = typer.Option(True, "--win
     if source is None:
         console.print("[red]Source ID is missing, expired, or invalid.[/red] Run `broflixx sources <query>` first.")
         raise typer.Exit(1)
+    if not source.playable:
+        console.print(f"[yellow]This source is an external link, not an MPV stream.[/yellow] Open it with `broflixx open-source {source_id}`.")
+        raise typer.Exit(1)
     try:
         code = play_source(source, window=window, subtitle=subtitle)
         if code:
@@ -62,6 +65,21 @@ def play_source_command(source_id: str, window: bool = typer.Option(True, "--win
         console.print(f"[red]{exc}[/red]")
         if isinstance(exc, FileNotFoundError):
             _mpv_help()
+
+
+@app.command("open-source")
+def open_source_command(source_id: str) -> None:
+    """Open a non-playable official provider link in the default browser."""
+    source = ProviderManager().get_cached_source(source_id)
+    if source is None:
+        console.print("[red]Source ID is missing, expired, or invalid.[/red] Run `broflixx sources <query>` first.")
+        raise typer.Exit(1)
+    try:
+        open_source(source)
+        console.print(f"Opened official link: {source.url}")
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
 
 
 @providers_app.callback(invoke_without_command=True)
@@ -95,6 +113,16 @@ def providers_disable(provider_id: str) -> None:
         console.print(f"[red]Unknown provider:[/red] {provider_id}")
         raise typer.Exit(1)
     console.print(f"Disabled provider: {provider_id}")
+
+
+@providers_app.command("test")
+def providers_test() -> None:
+    """Test enabled provider connectivity and report response time."""
+    rows = ProviderManager().test()
+    table = Table("ID", "Provider", "Result", "Time", "Message")
+    for row in rows:
+        table.add_row(str(row["id"]), str(row["name"]), "OK" if row["ok"] else "FAILED", f"{row['milliseconds']} ms", str(row["message"]))
+    console.print(table if rows else "No enabled providers.")
 
 
 @app.command()
@@ -214,6 +242,8 @@ def _show_movies(movies: list[Movie], title: str) -> None:
         table.add_row(str(index), movie.title, movie.release_date[:4] or "—", f"{movie.rating:.1f}" if movie.rating is not None else "—", movie.language or "—")
     console.print(f"[bold]{title}[/bold]")
     console.print(table)
+    if not any(source.playable for source in sources):
+        console.print("[yellow]No MPV-playable source is available. Use `broflixx open-source SOURCE_ID` for an official external link.[/yellow]")
 
 
 def _search_sources(query: str, *, window: bool) -> None:
@@ -231,6 +261,9 @@ def _search_sources(query: str, *, window: bool) -> None:
         return
     try:
         source = sources_found[int(choice) - 1]
+        if not source.playable:
+            console.print(f"[yellow]That source is an external link, not an MPV stream.[/yellow] Use `broflixx open-source {source.source_id}`.")
+            return
         play_source(source, window=window)
         video = Video(source.source_id, source.title, source.provider, url=source.url)
         Library().record(video)
@@ -251,9 +284,9 @@ def _show_sources(sources: list[PlaybackSource], title: str) -> None:
     if not sources:
         console.print("No validated sources found.")
         return
-    table = Table("#", "Source ID", "Provider", "Quality", "Language", "Status")
+    table = Table("#", "Source ID", "Provider", "Type", "Quality", "Language", "Auth", "Status")
     for index, source in enumerate(sources, 1):
-        table.add_row(str(index), source.source_id, source.provider, source.quality, source.language or "—", "playable" if source.playable else "unavailable")
+        table.add_row(str(index), source.source_id, source.provider, source.kind, source.quality, source.language or "—", "yes" if source.authorized else "unknown", "playable" if source.playable else "link/unavailable")
     console.print(f"[bold]{title}[/bold]")
     console.print(table)
 

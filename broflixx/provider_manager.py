@@ -4,15 +4,17 @@ import hashlib
 import json
 import logging
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from importlib import metadata
 from pathlib import Path
 from typing import Any
 
 from broflixx.extension import PlaybackSource, ProviderExtension, ProviderMovie
-from broflixx.providers.archive import InternetArchiveProvider
-from broflixx.providers.dailymotion import DailymotionProvider
+from broflixx.providers.archive import InternetArchiveExtension, InternetArchiveProvider
+from broflixx.providers.dailymotion import DailymotionExtension
 from broflixx.providers.local import LocalFilesExtension
-from broflixx.providers.youtube import YouTubeProvider
+from broflixx.providers.youtube import YouTubeExtension
 from broflixx.sources import validate_source_url
 from broflixx.storage import config_dir
 
@@ -69,7 +71,7 @@ class ProviderManager:
         self._discover_installed()
 
     def _register_builtins(self) -> None:
-        for extension in [LocalFilesExtension(), LegacyExtension(InternetArchiveProvider()), LegacyExtension(YouTubeProvider()), LegacyExtension(DailymotionProvider())]:
+        for extension in [LocalFilesExtension(), InternetArchiveExtension(), YouTubeExtension(), DailymotionExtension()]:
             self.extensions[slug(extension.name)] = extension
 
     def _discover_installed(self) -> None:
@@ -105,24 +107,43 @@ class ProviderManager:
     def search(self, query: str) -> list[ProviderMovie]:
         results: list[ProviderMovie] = []
         seen: dict[tuple[str, int | None], ProviderMovie] = {}
+        enabled = [(key, extension) for key, extension in self.extensions.items() if self.is_enabled(key)]
+        with ThreadPoolExecutor(max_workers=max(1, min(8, len(enabled)))) as pool:
+            futures = {pool.submit(extension.search, query): (key, extension) for key, extension in enabled}
+            for future in as_completed(futures):
+                key, extension = futures[future]
+                try:
+                    provider_results = future.result()
+                    for movie in provider_results:
+                        identity = (_normal_title(movie.title), movie.year)
+                        if identity not in seen:
+                            results.append(movie)
+                            seen[identity] = movie
+                        else:
+                            primary = seen[identity]
+                            variants = primary.metadata.setdefault("_provider_variants", [primary])
+                            if isinstance(variants, list):
+                                variants.append(movie)
+                except Exception as exc:
+                    self.errors[key] = str(exc)
+                    log.warning("Provider %s failed: %s", extension.name, exc)
+        return results
+
+    def test(self) -> list[dict[str, object]]:
+        """Run each enabled provider's health check and measure response time."""
+        rows = []
         for key, extension in self.extensions.items():
             if not self.is_enabled(key):
                 continue
+            started = time.perf_counter()
             try:
-                for movie in extension.search(query):
-                    identity = (_normal_title(movie.title), movie.year)
-                    if identity not in seen:
-                        results.append(movie)
-                        seen[identity] = movie
-                    else:
-                        primary = seen[identity]
-                        variants = primary.metadata.setdefault("_provider_variants", [primary])
-                        if isinstance(variants, list):
-                            variants.append(movie)
+                ok, message = extension.healthcheck()
             except Exception as exc:
-                self.errors[key] = str(exc)
-                log.warning("Provider %s failed: %s", extension.name, exc)
-        return results
+                ok, message = False, str(exc)
+            rows.append({"id": key, "name": extension.name, "ok": ok, "message": message, "milliseconds": round((time.perf_counter() - started) * 1000, 1)})
+            if not ok:
+                self.errors[key] = str(message)
+        return rows
 
     def sources(self, query: str) -> list[PlaybackSource]:
         found: list[PlaybackSource] = []

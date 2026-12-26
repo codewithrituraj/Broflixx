@@ -1,5 +1,6 @@
 import shutil
 import subprocess
+import webbrowser
 from collections.abc import Sequence
 
 from broflixx.models import Video
@@ -38,3 +39,10 @@ def play_source(source: PlaybackSource, *, window: bool = True, subtitle: str | 
             args.extend(["--sub-file", subtitle_url])
     args.append(source.url)
     return subprocess.run(args, check=False).returncode
+
+
+def open_source(source: PlaybackSource) -> bool:
+    """Open an official/external source in the user's default browser."""
+    if not validate_source_url(source.url) or not source.url.startswith(("http://", "https://")):
+        raise ValueError("only HTTP(S) links can be opened externally")
+    return bool(webbrowser.open(source.url))

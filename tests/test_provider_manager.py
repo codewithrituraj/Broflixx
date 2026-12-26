@@ -63,3 +63,10 @@ def test_sources_are_cached_and_reloaded(tmp_path):
     assert found[0].quality == "720p"
     reloaded = ProviderManager(settings_path=tmp_path / "providers.json")
     assert reloaded.get_cached_source("fake:1").url == "https://example.test/movie.mp4"
+
+
+def test_provider_diagnostics_reports_response_time(tmp_path):
+    manager = manager_with(FakeExtension(), tmp_path=tmp_path)
+    rows = manager.test()
+    assert rows[0]["ok"] is True
+    assert rows[0]["milliseconds"] >= 0

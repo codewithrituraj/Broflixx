@@ -1,7 +1,10 @@
 from collections.abc import Sequence
+from pathlib import Path
+from urllib.parse import quote
 
 import requests
 
+from broflixx.extension import PlaybackSource, ProviderExtension, ProviderMovie
 from broflixx.models import Video
 from broflixx.providers.base import Provider
 
@@ -40,11 +43,89 @@ class InternetArchiveProvider(Provider):
         return f"https://archive.org/download/{video.id}/{name}" if name else None
 
 
+class InternetArchiveExtension(ProviderExtension):
+    """Official Internet Archive search/metadata/file integration."""
+
+    name = "Internet Archive"
+    version = "2.0.0"
+    content_types = ("movie", "public_domain", "openly_licensed")
+
+    def __init__(self, session: requests.Session | None = None, timeout: float = 10.0):
+        self.provider = InternetArchiveProvider(session=session, timeout=timeout)
+        self.session = self.provider.session
+        self.timeout = timeout
+
+    def search(self, query: str) -> Sequence[ProviderMovie]:
+        results = []
+        for video in self.provider.search(query):
+            results.append(ProviderMovie(video.id, video.title, self.name, year=video.year, metadata={"identifier": video.id}))
+        return results
+
+    def details(self, movie: ProviderMovie) -> ProviderMovie:
+        data = self.metadata(movie.id)
+        metadata = data.get("metadata", {}) if isinstance(data.get("metadata"), dict) else {}
+        return ProviderMovie(movie.id, str(metadata.get("title") or movie.title), self.name, year=_year(metadata.get("year") or metadata.get("date")), overview=str(metadata.get("description") or ""), language=str(metadata.get("language") or ""), metadata={"item": data})
+
+    def sources(self, movie: ProviderMovie) -> Sequence[PlaybackSource]:
+        data = movie.metadata.get("item") if isinstance(movie.metadata.get("item"), dict) else self.metadata(movie.id)
+        files = data.get("files", []) if isinstance(data, dict) else []
+        candidates = [item for item in files if isinstance(item, dict) and _is_mp4(item) and item.get("name")]
+        if not candidates:
+            return []
+        selected = max(candidates, key=_quality)
+        url = _download_url(movie.id, str(selected["name"]))
+        subtitles = [_download_url(movie.id, str(item["name"])) for item in files if isinstance(item, dict) and _is_subtitle(item) and item.get("name")]
+        accessible = self._accessible(url)
+        item_metadata = data.get("metadata", {}) if isinstance(data.get("metadata"), dict) else {}
+        language = movie.language or str(item_metadata.get("language") or "")
+        return [PlaybackSource(f"internet-archive:{movie.id}", self.name, movie.title, url, kind="public_domain", quality=_quality_label(selected), language=language, subtitles=subtitles, authorized=True, playable=accessible, metadata={"identifier": movie.id, "license": item_metadata.get("license")})]
+
+    def metadata(self, identifier: str) -> dict:
+        try:
+            response = self.session.get(f"https://archive.org/metadata/{quote(identifier, safe='')}", timeout=self.timeout)
+            response.raise_for_status()
+            data = response.json()
+            return data if isinstance(data, dict) else {}
+        except (requests.RequestException, ValueError, TypeError):
+            return {}
+
+    def healthcheck(self) -> tuple[bool, str]:
+        try:
+            response = self.session.get("https://archive.org/advancedsearch.php", params={"q": "collection:feature_films", "rows": 1, "fl[]": "identifier", "output": "json"}, timeout=self.timeout)
+            response.raise_for_status()
+            return True, "API reachable"
+        except requests.RequestException as exc:
+            return False, str(exc)
+
+    def _accessible(self, url: str) -> bool:
+        try:
+            response = self.session.head(url, allow_redirects=True, timeout=self.timeout)
+            return response.status_code in {200, 206}
+        except (requests.RequestException, AttributeError):
+            return False
+
+
 def _quality(file_info: dict) -> tuple[int, int, int, str]:
     """Prefer real MP4s with the largest declared size/resolution."""
     name = str(file_info.get("name", ""))
     low_quality = "512kb" in name.lower() or "_64kb" in name.lower()
     return (int(not low_quality), int(file_info.get("height") or 0), int(file_info.get("size") or 0), name)
+
+
+def _quality_label(file_info: dict) -> str:
+    height = file_info.get("height")
+    if height:
+        return f"{height}p"
+    return str(file_info.get("format") or "MP4")
+
+
+def _download_url(identifier: str, name: str) -> str:
+    return f"https://archive.org/download/{quote(identifier, safe='')}/{quote(name, safe='/')}"
+
+
+def _is_subtitle(file_info: dict) -> bool:
+    name = str(file_info.get("name", "")).lower()
+    return Path(name).suffix in {".vtt", ".srt", ".ass", ".ssa"}
 
 
 def _is_mp4(file_info: dict) -> bool:

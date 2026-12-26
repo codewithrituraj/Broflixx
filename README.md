@@ -67,9 +67,41 @@ broflixx providers enable provider-id
 broflixx providers disable provider-id
 broflixx sources "Interstellar"
 broflixx play-source provider-id:movie-id
+broflixx open-source youtube:VIDEO_ID
 ```
 
 Provider source IDs are cached locally so `play-source` can be run after `sources`. Only `http`, `https`, `file`, and absolute local paths are accepted; shell execution is never used. Extensions must return only official, public-domain, openly licensed, local, or otherwise authorized sources.
+
+### Provider diagnostics and integrations
+
+```bash
+broflixx providers test
+```
+
+Internet Archive uses its official Advanced Search and Metadata APIs, selects a compatible video derivative, discovers subtitle files, and performs an HTTP accessibility check before marking a source playable. YouTube uses the official YouTube Data API when `YOUTUBE_API_KEY` is set; its ordinary results are official page links, not direct MPV streams. Dailymotion uses its public Platform API and reports official page-link availability; it does not claim a page URL is a direct stream.
+
+Optional credentials:
+
+```bash
+export YOUTUBE_API_KEY="..."
+export YOUTUBE_AUTHORIZED_CHANNEL_IDS="channel_id_1,channel_id_2"
+export DAILYMOTION_API_KEY="..."           # public legacy API search
+export DAILYMOTION_ACCESS_TOKEN="..."
+```
+
+JustWatch availability is intentionally not scraped. Its official partner API requires a partner token/contract, so it remains incomplete until credentials are supplied. Broflixx will not bypass that requirement.
+
+Manual integration checks:
+
+```bash
+broflixx providers list
+broflixx providers test
+broflixx sources "Nosferatu"
+broflixx play-source internet-archive:ITEM_ID
+broflixx open-source youtube:VIDEO_ID
+```
+
+YouTube and Dailymotion results are shown as `official_link` sources when no direct authorized stream is available. Use `open-source` to open them in the default browser. `play-source` accepts only sources marked playable and never sends external page URLs to MPV.
 
 ## Tests and build
 
