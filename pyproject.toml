@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "broflixx"
+version = "0.2.0"
+description = "A legal, terminal-first movie browser and player"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {file = "LICENSE"}
+authors = [{name = "Broflixx contributors"}]
+dependencies = ["typer>=0.12", "rich>=13.7", "requests>=2.31"]
+
+[project.optional-dependencies]
+youtube = ["yt-dlp>=2024.1.1"]
+dev = ["pytest>=8.0", "pytest-cov>=5.0", "build>=1.2"]
+
+[project.scripts]
+broflixx = "broflixx.cli:app"
+moviecheck = "broflixx.cli:app"
+
+[tool.setuptools.packages.find]
+include = ["broflixx*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
