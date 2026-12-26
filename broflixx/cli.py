@@ -7,14 +7,17 @@ from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
 
+from broflixx.extension import PlaybackSource
 from broflixx.library import MovieLibrary
 from broflixx.models import Movie, Video
 from broflixx.movie_api import MovieAPIError, TMDBClient
-from broflixx.playback import INSTALL, play
-from broflixx.providers.discovery import load_providers
+from broflixx.playback import INSTALL, play, play_source
+from broflixx.provider_manager import ProviderManager
 from broflixx.storage import Library
 
 app = typer.Typer(add_completion=False, help="Universal legal movie discovery and terminal playback.")
+providers_app = typer.Typer(add_completion=False, help="Manage trusted and installed provider extensions.")
+app.add_typer(providers_app, name="providers")
 console = Console()
 NOTICE = "Use only official or legal sources. Do not scrape piracy sites or bypass DRM."
 
@@ -25,7 +28,7 @@ def main(ctx: typer.Context) -> None:
     if ctx.invoked_subcommand is None:
         console.print(Panel.fit("[bold cyan]Broflixx[/bold cyan]\nUniversal Movie Discovery & Terminal Playback\n\n" + NOTICE))
         console.print("[bold]Commands[/bold]")
-        console.print("  search, trending, popular, browse, info, play, library, history, watchlist, favorites")
+        console.print("  search, sources, play-source, providers, trending, popular, browse, info, play, library, history, watchlist, favorites")
         if not TMDBClient().configured:
             console.print("[yellow]Tip:[/yellow] set TMDB_API_KEY for broad movie metadata discovery.")
 
@@ -36,6 +39,62 @@ def search(query: str, page: int = typer.Option(1, min=1), window: bool = typer.
     movies = _tmdb_call(lambda api: api.search(query, page=page))
     _show_movies(movies, f"Search: {query}")
     _search_sources(query, window=window)
+
+
+@app.command()
+def sources(query: str) -> None:
+    """List validated sources from enabled providers and cache their IDs."""
+    _show_sources(ProviderManager().sources(query), "Sources")
+
+
+@app.command("play-source")
+def play_source_command(source_id: str, window: bool = typer.Option(True, "--window/--terminal"), subtitle: str | None = typer.Option(None, "--subtitle")) -> None:
+    """Play a source ID previously shown by `broflixx sources`."""
+    source = ProviderManager().get_cached_source(source_id)
+    if source is None:
+        console.print("[red]Source ID is missing, expired, or invalid.[/red] Run `broflixx sources <query>` first.")
+        raise typer.Exit(1)
+    try:
+        code = play_source(source, window=window, subtitle=subtitle)
+        if code:
+            console.print(f"mpv exited with code {code}")
+    except (FileNotFoundError, ValueError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        if isinstance(exc, FileNotFoundError):
+            _mpv_help()
+
+
+@providers_app.callback(invoke_without_command=True)
+def providers(ctx: typer.Context) -> None:
+    """List provider extension status when no subcommand is supplied."""
+    if ctx.invoked_subcommand is None:
+        _show_provider_status(ProviderManager())
+
+
+@providers_app.command("list")
+def providers_list() -> None:
+    """List discovered provider extensions and status."""
+    _show_provider_status(ProviderManager())
+
+
+@providers_app.command("enable")
+def providers_enable(provider_id: str) -> None:
+    """Enable a discovered provider by ID."""
+    manager = ProviderManager()
+    if not manager.set_enabled(provider_id, True):
+        console.print(f"[red]Unknown provider:[/red] {provider_id}")
+        raise typer.Exit(1)
+    console.print(f"Enabled provider: {provider_id}")
+
+
+@providers_app.command("disable")
+def providers_disable(provider_id: str) -> None:
+    """Disable a provider by ID."""
+    manager = ProviderManager()
+    if not manager.set_enabled(provider_id, False):
+        console.print(f"[red]Unknown provider:[/red] {provider_id}")
+        raise typer.Exit(1)
+    console.print(f"Disabled provider: {provider_id}")
 
 
 @app.command()
@@ -158,34 +217,22 @@ def _show_movies(movies: list[Movie], title: str) -> None:
 
 
 def _search_sources(query: str, *, window: bool) -> None:
-    providers = load_providers()
-    videos: list[Video] = []
+    manager = ProviderManager()
     with Progress(SpinnerColumn(), TextColumn("{task.description}"), transient=True) as progress:
         task = progress.add_task("Checking legal and authorized sources...", total=None)
-        for provider in providers:
-            try:
-                videos.extend(provider.search(query))
-            except Exception as exc:
-                logging.warning("Provider %s failed: %s", provider.name, exc)
+        sources_found = manager.sources(query)
         progress.update(task, description="Source search complete")
-    if not videos:
+    if not sources_found:
         console.print("No playable source found. Metadata may still be available above.")
         return
-    table = Table("#", "Title", "Provider", "Year")
-    for index, video in enumerate(videos, 1):
-        table.add_row(str(index), video.title, video.provider, str(video.year or "—"))
-    console.print(table)
+    _show_sources(sources_found, "Available provider sources")
     choice = typer.prompt(f"{NOTICE}\nSelect a playable number, or press Enter to exit", default="")
     if not choice:
         return
     try:
-        video = videos[int(choice) - 1]
-        provider = next(p for p in providers if p.name == video.provider)
-        stream = provider.get_stream(video)
-        if not stream:
-            console.print("This source has no playable stream file.")
-            return
-        play(video, stream, window)
+        source = sources_found[int(choice) - 1]
+        play_source(source, window=window)
+        video = Video(source.source_id, source.title, source.provider, url=source.url)
         Library().record(video)
         MovieLibrary().record_playback(video)
     except (ValueError, IndexError, StopIteration):
@@ -198,6 +245,24 @@ def _mpv_help() -> None:
     console.print("[red]mpv is not installed.[/red]")
     for platform, command in INSTALL.items():
         console.print(f"  {platform}: {command}")
+
+
+def _show_sources(sources: list[PlaybackSource], title: str) -> None:
+    if not sources:
+        console.print("No validated sources found.")
+        return
+    table = Table("#", "Source ID", "Provider", "Quality", "Language", "Status")
+    for index, source in enumerate(sources, 1):
+        table.add_row(str(index), source.source_id, source.provider, source.quality, source.language or "—", "playable" if source.playable else "unavailable")
+    console.print(f"[bold]{title}[/bold]")
+    console.print(table)
+
+
+def _show_provider_status(manager: ProviderManager) -> None:
+    table = Table("ID", "Provider", "Version", "Enabled", "Status", "Content")
+    for row in manager.statuses():
+        table.add_row(str(row["id"]), str(row["name"]), str(row["version"]), "yes" if row["enabled"] else "no", str(row["status"]), str(row["content_types"]))
+    console.print(table)
 
 
 def _show_library(title: str, items: list[dict[str, object]]) -> None:

@@ -52,6 +52,25 @@ The default mpv mode is terminal video (`--vo=tct`); `--window` lets mpv choose 
 
 Every `broflixx/providers/*.py` file is loaded automatically. Implement `Provider.search(query)` and `Provider.get_stream(video)` to add a source. Providers must use official APIs or supported clients and should return an empty list/`None` for recoverable network errors. Sources are labeled as local files, public-domain Internet Archive files, authorized third-party links, or unverified; labels are provenance indicators, not legal advice.
 
+### Provider extensions
+
+The extension contract is `broflixx.extension.ProviderExtension`. An extension declares `name`, `version`, and `content_types`, then implements `search()` and `sources()`. Installed packages may register an entry point in the `broflixx.providers` group. Entry points are discovered but external code is disabled by default; enable a trusted extension explicitly:
+
+```toml
+[project.entry-points."broflixx.providers"]
+my-provider = "my_package.provider:MyProvider"
+```
+
+```bash
+broflixx providers list
+broflixx providers enable provider-id
+broflixx providers disable provider-id
+broflixx sources "Interstellar"
+broflixx play-source provider-id:movie-id
+```
+
+Provider source IDs are cached locally so `play-source` can be run after `sources`. Only `http`, `https`, `file`, and absolute local paths are accepted; shell execution is never used. Extensions must return only official, public-domain, openly licensed, local, or otherwise authorized sources.
+
 ## Tests and build
 
 ```bash

@@ -15,6 +15,9 @@ def config_dir() -> Path:
     path = root / "broflixx"
     try:
         path.mkdir(parents=True, exist_ok=True)
+        probe = path / ".write-test"
+        probe.write_text("", encoding="utf-8")
+        probe.unlink()
         return path
     except OSError:
         # Useful in locked-down containers and test sandboxes.
