@@ -255,7 +255,18 @@ def _search_sources(query: str, *, window: bool) -> None:
     if not sources_found:
         console.print("No playable source found. Metadata may still be available above.")
         return
+    playable = [source for source in sources_found if source.playable]
+    if len(playable) == 1:
+        source = playable[0]
+        console.print(f"[green]One validated playable source found; starting {source.provider} automatically.[/green]")
+        try:
+            _play_and_record(source, window)
+        except FileNotFoundError:
+            _mpv_help()
+        return
     _show_sources(sources_found, "Available provider sources")
+    if not playable:
+        return
     choice = typer.prompt(f"{NOTICE}\nSelect a playable number, or press Enter to exit", default="")
     if not choice:
         return
@@ -264,14 +275,21 @@ def _search_sources(query: str, *, window: bool) -> None:
         if not source.playable:
             console.print(f"[yellow]That source is an external link, not an MPV stream.[/yellow] Use `broflixx open-source {source.source_id}`.")
             return
-        play_source(source, window=window)
-        video = Video(source.source_id, source.title, source.provider, url=source.url)
-        Library().record(video)
-        MovieLibrary().record_playback(video)
+        if not source.playable:
+            console.print(f"[yellow]That source is an external link, not an MPV stream.[/yellow] Use `broflixx open-source {source.source_id}`.")
+            return
+        _play_and_record(source, window)
     except (ValueError, IndexError, StopIteration):
         console.print("Invalid selection.")
     except FileNotFoundError:
         _mpv_help()
+
+
+def _play_and_record(source: PlaybackSource, window: bool) -> None:
+    play_source(source, window=window)
+    video = Video(source.source_id, source.title, source.provider, url=source.url)
+    Library().record(video)
+    MovieLibrary().record_playback(video)
 
 
 def _mpv_help() -> None:
