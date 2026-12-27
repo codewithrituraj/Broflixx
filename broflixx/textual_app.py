@@ -17,10 +17,12 @@ except ImportError:  # Older Textual releases expose it as `worker`.
     from textual.worker import worker as work
 
 from broflixx.extension import PlaybackSource, ProviderMovie
+from broflixx.config import load_settings, save_settings
 from broflixx.library import MovieLibrary
 from broflixx.models import Movie, Video
 from broflixx.movie_api import MovieAPIError, TMDBClient
-from broflixx.playback import INSTALL, play_source
+from broflixx.playback import INSTALL, play_source_with_player
+from broflixx.players import detect_players
 from broflixx.providers.archive import InternetArchiveExtension
 
 
@@ -70,6 +72,7 @@ class BroflixxApp(App[None]):
         self.sources: list[PlaybackSource] = []
         self.selected: ProviderMovie | Movie | None = None
         self.legal_url = ""
+        self.settings = load_settings()
         self.library = MovieLibrary()
 
     def compose(self) -> ComposeResult:
@@ -79,6 +82,7 @@ class BroflixxApp(App[None]):
             yield Button("Search", id="search")
             yield Button("History", id="history")
             yield Button("Favourites", id="favourites")
+            yield Button("Settings", id="settings")
         yield Label(NOTICE, classes="hint")
         yield Static(id="status")
         yield Label(self.configuration_status(), classes="hint")
@@ -89,6 +93,7 @@ class BroflixxApp(App[None]):
             with Vertical(id="detail-pane"):
                 yield Static("Select a movie to see details.", id="detail")
                 with Horizontal(id="controls"):
+                    yield Select([], prompt="Player", id="player", allow_blank=True)
                     yield Select([], prompt="Video quality", id="quality", allow_blank=True)
                     yield Select([], prompt="Subtitle", id="subtitle", allow_blank=True)
                 with Horizontal(id="actions"):
@@ -99,6 +104,11 @@ class BroflixxApp(App[None]):
 
     def on_mount(self) -> None:
         self.query_one("#query", Input).focus()
+        player_options = [("Auto", "auto")] + [(player.name, player.name) for player in detect_players()]
+        player_select = self.query_one("#player", Select)
+        player_select.set_options(player_options)
+        valid_values = {value for _, value in player_options}
+        player_select.value = self.settings.player if self.settings.player in valid_values else "auto"
         self.set_status("Enter a movie title and press Search or Return.")
 
     @staticmethod
@@ -128,6 +138,8 @@ class BroflixxApp(App[None]):
             self.show_saved("Favourites", self.library.database.list_movies(favorites=True))
         elif action == "open-legal":
             self.open_legal_link()
+        elif action == "settings":
+            self.show_settings()
 
     @work(thread=True, exclusive=True)
     def start_search(self, query: str) -> None:
@@ -255,9 +267,13 @@ class BroflixxApp(App[None]):
         subtitle = self.query_one("#subtitle", Select).value
         subtitle_url = subtitle if isinstance(subtitle, str) and subtitle != Select.BLANK else None
         try:
-            code = play_source(source, window=True, subtitle=subtitle_url)
+            player_value = self.query_one("#player", Select).value
+            player_name = player_value if isinstance(player_value, str) and player_value != Select.BLANK else "auto"
+            self.settings.player = player_name
+            save_settings(self.settings)
+            code = play_source_with_player(source, player=player_name, window=True, subtitle=subtitle_url)
         except FileNotFoundError:
-            self.set_status("mpv is missing. " + " | ".join(f"{platform}: {command}" for platform, command in INSTALL.items()))
+            self.set_status("No selected media player is installed. " + " | ".join(f"{platform}: {command}" for platform, command in INSTALL.items()))
             return
         except ValueError as exc:
             self.set_status(str(exc))
@@ -278,6 +294,16 @@ class BroflixxApp(App[None]):
             return
         self.library.add_video(video, favorite=True)
         self.set_status(f"Added {video.title} to favourites.")
+
+    def show_settings(self) -> None:
+        self.query_one("#detail", Static).update(
+            "[bold]Settings[/bold]\n\n"
+            f"Player: {self.settings.player}\nResolution preference: {self.settings.resolution}\n"
+            f"Subtitle language: {self.settings.subtitle_language or 'any'}\nTheme: {self.settings.theme}\n"
+            f"Download directory: {self.settings.download_dir or 'system default'}\n\n"
+            "Choose a player below; it is saved when you play a source."
+        )
+        self.set_status("Settings are stored locally in Broflixx configuration.")
 
     def show_saved(self, title: str, rows: list[Any]) -> None:
         self.set_status(f"{title}: {len(rows)} saved item(s).")

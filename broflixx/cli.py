@@ -1,6 +1,7 @@
 import logging
 from pathlib import Path
 
+import requests
 import typer
 from rich.console import Console
 from rich.panel import Panel
@@ -8,10 +9,14 @@ from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
 
 from broflixx.extension import PlaybackSource
+from broflixx.config import load_settings
+from broflixx.downloads import download_source
 from broflixx.library import MovieLibrary
 from broflixx.models import Movie, Video
 from broflixx.movie_api import MovieAPIError, TMDBClient
 from broflixx.playback import INSTALL, open_source, play, play_source
+from broflixx.players import detect_players
+from broflixx.playlists import parse_m3u
 from broflixx.provider_manager import ProviderManager
 from broflixx.storage import Library
 
@@ -212,6 +217,48 @@ def favorites() -> None:
     for row in rows:
         table.add_row(row["title"], row["provider"], row["file_path"] or row["url"] or "—")
     console.print(table if rows else "No favorites yet.")
+
+
+@app.command()
+def doctor() -> None:
+    """Check players, API configuration, and local Broflixx settings."""
+    settings = load_settings()
+    table = Table("Check", "Status", "Details")
+    for player in detect_players():
+        table.add_row(f"Player: {player.name}", "OK" if player.available else "missing", player.executable)
+    table.add_row("TMDB API", "configured" if TMDBClient().configured else "missing", "TMDB_API_KEY")
+    table.add_row("YouTube API", "configured" if __import__("os").getenv("YOUTUBE_API_KEY") else "missing", "YOUTUBE_API_KEY")
+    table.add_row("Settings", "OK", str(settings))
+    console.print(table)
+
+
+@app.command("playlist")
+def playlist(path: str) -> None:
+    """List channels from a user-provided, authorized M3U playlist."""
+    try:
+        channels = parse_m3u(Path(path).expanduser())
+    except OSError as exc:
+        console.print(f"[red]Could not read playlist:[/red] {exc}")
+        raise typer.Exit(1)
+    table = Table("#", "Channel", "Group", "URL")
+    for index, channel in enumerate(channels, 1):
+        table.add_row(str(index), channel.name, channel.group, channel.url)
+    console.print(table if channels else "No valid channels found.")
+
+
+@app.command("download-source")
+def download_source_command(source_id: str, output: str) -> None:
+    """Download a cached authorized source with resume support."""
+    source = ProviderManager().get_cached_source(source_id)
+    if source is None:
+        console.print("[red]Source ID is missing or expired.[/red] Run `moviecheck sources <query>` first.")
+        raise typer.Exit(1)
+    try:
+        target = download_source(source, Path(output).expanduser())
+    except (OSError, ValueError, requests.RequestException) as exc:
+        console.print(f"[red]Download failed:[/red] {exc}")
+        raise typer.Exit(1)
+    console.print(f"Downloaded: {target}")
 
 
 @app.command()

@@ -152,3 +152,29 @@ broflixx
 If no qualifying Internet Archive film is found, Broflixx uses TMDB for metadata and its watch-provider data for India. TMDB's provider links are powered by JustWatch; Broflixx does not download copyrighted films from those services. TMDB and JustWatch are credited for that availability information.
 
 The older Typer/Rich commands remain available as `moviecheck`, for example `moviecheck providers test` and `moviecheck play /path/to/movie.mkv`.
+
+## Next-level utilities
+
+Check local capabilities and configuration:
+
+```bash
+moviecheck doctor
+```
+
+Broflixx can detect mpv, VLC, and IINA. The Textual app lets you choose a detected player; the preference is saved locally. All player launches use argument lists and never invoke a shell.
+
+Authorized, playable public-domain or openly licensed sources can be resumed as downloads:
+
+```bash
+moviecheck download-source SOURCE_ID ~/Downloads/film.mp4
+```
+
+Only sources marked authorized, playable, and legal by a provider are accepted. A user-supplied M3U playlist can be inspected without bundling any channel list:
+
+```bash
+moviecheck playlist ~/Downloads/my-authorized-playlist.m3u
+```
+
+The parser accepts `http`, `https`, and local `file` entries. Broflixx does not discover or ship third-party IPTV playlists.
+
+The repository includes a PyPI Trusted Publishing workflow at `.github/workflows/publish.yml`. Publish a GitHub Release after configuring the repository as a Trusted Publisher in PyPI; the workflow builds and uploads the package without storing a long-lived token.

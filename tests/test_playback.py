@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 from broflixx.models import Video
 from broflixx.extension import PlaybackSource
-from broflixx.playback import open_source, play, play_source
+from broflixx.playback import open_source, play, play_source, play_source_with_player
 
 
 def test_playback_uses_argument_list_and_terminal_video():
@@ -35,3 +35,11 @@ def test_open_source_uses_default_browser_for_external_link():
     with patch("broflixx.playback.webbrowser.open", return_value=True) as opened:
         assert open_source(source) is True
         opened.assert_called_once_with(source.url)
+
+
+def test_play_source_with_vlc_uses_safe_arguments():
+    source = PlaybackSource("x", "Fake", "title", "https://example.test/movie.mp4", playable=True)
+    with patch("broflixx.playback.choose_player", return_value=type("P", (), {"name": "VLC", "executable": "/Applications/VLC"})()), patch("broflixx.playback.subprocess.run") as run:
+        run.return_value.returncode = 0
+        play_source_with_player(source, player="VLC")
+        assert run.call_args.args[0] == ["/Applications/VLC", "--play-and-exit", source.url]
