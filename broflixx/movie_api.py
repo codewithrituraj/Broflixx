@@ -65,6 +65,17 @@ class TMDBClient:
     def details(self, movie_id: str, language: str = "en-US") -> Movie:
         return _movie_from_tmdb(self._get(f"/movie/{movie_id}", language=language), detailed=True)
 
+    def india_watch_options(self, movie_id: str) -> list[dict[str, str]]:
+        """Return TMDB's India provider links, which are powered by JustWatch."""
+        data = self._get(f"/movie/{movie_id}/watch/providers")
+        india = data.get("results", {}).get("IN", {})
+        options: list[dict[str, str]] = []
+        for group in ("flatrate", "rent", "buy", "ads", "free"):
+            for provider in india.get(group, []) if isinstance(india, dict) else []:
+                if isinstance(provider, dict) and provider.get("provider_name"):
+                    options.append({"name": str(provider["provider_name"]), "type": group, "link": str(india.get("link", ""))})
+        return options
+
     def _results(self, path: str, page: int, language: str) -> Sequence[Movie]:
         return [_movie_from_tmdb(item) for item in self._get(path, page=page, language=language).get("results", []) if item.get("id")]
 

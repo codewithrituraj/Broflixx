@@ -23,3 +23,18 @@ def test_tmdb_requires_key():
         assert "TMDB_API_KEY" in str(exc)
     else:
         raise AssertionError("missing API key should be reported")
+
+
+def test_tmdb_india_watch_options_uses_provider_groups():
+    session = Mock()
+    response = Mock()
+    response.json.return_value = {"results": {"IN": {
+        "link": "https://www.justwatch.com/in/movie/example",
+        "flatrate": [{"provider_name": "ExampleStream"}],
+        "rent": [{"provider_name": "ExampleRent"}],
+    }}}
+    response.raise_for_status.return_value = None
+    session.get.return_value = response
+    options = TMDBClient(api_key="test", session=session).india_watch_options("42")
+    assert {item["name"] for item in options} == {"ExampleStream", "ExampleRent"}
+    assert {item["type"] for item in options} == {"flatrate", "rent"}

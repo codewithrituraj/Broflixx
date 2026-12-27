@@ -56,4 +56,19 @@ def test_archive_extension_parses_metadata_subtitles_and_accessibility():
     assert source.quality == "720p"
     assert source.subtitles[0].endswith("film.en.vtt")
     assert source.playable is True
-    session.head.assert_called_once()
+    assert session.head.call_count == 2
+
+
+def test_archive_legal_search_filters_unlicensed_items():
+    session = Mock()
+    search_response = response({"response": {"docs": [
+        {"identifier": "open", "title": "Open Film", "year": "1940"},
+        {"identifier": "unknown", "title": "Unknown Film", "year": "1941"},
+    ]}})
+    session.get.side_effect = [
+        search_response,
+        response({"metadata": {"title": "Open Film", "license": "Creative Commons Attribution"}, "files": []}),
+        response({"metadata": {"title": "Unknown Film"}, "files": []}),
+    ]
+    results = InternetArchiveExtension(session=session).search_legal("film")
+    assert [movie.title for movie in results] == ["Open Film"]

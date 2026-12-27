@@ -138,3 +138,17 @@ python -m pip install --index-url https://test.pypi.org/simple/ --extra-index-ur
 ```
 
 Broflixx does not publish anything automatically.
+
+## Textual app
+
+The `broflixx` command launches the Textual terminal application. It searches the Internet Archive metadata API and shows only films whose item metadata declares Public Domain or Creative Commons licensing. Select a result to view its description, year, licence, available MP4 qualities, and subtitle files. Playable selections are passed to `mpv` without a shell. Watch history and favourites are stored locally in the Broflixx SQLite library.
+
+```bash
+python -m pip install -e .
+export TMDB_API_KEY="your_tmdb_key"   # optional legal-availability fallback
+broflixx
+```
+
+If no qualifying Internet Archive film is found, Broflixx uses TMDB for metadata and its watch-provider data for India. TMDB's provider links are powered by JustWatch; Broflixx does not download copyrighted films from those services. TMDB and JustWatch are credited for that availability information.
+
+The older Typer/Rich commands remain available as `moviecheck`, for example `moviecheck providers test` and `moviecheck play /path/to/movie.mkv`.

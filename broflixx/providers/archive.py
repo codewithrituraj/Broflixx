@@ -61,6 +61,28 @@ class InternetArchiveExtension(ProviderExtension):
             results.append(ProviderMovie(video.id, video.title, self.name, year=video.year, metadata={"identifier": video.id}))
         return results
 
+    def search_legal(self, query: str) -> Sequence[ProviderMovie]:
+        """Return only items whose metadata declares a public/open licence.
+
+        Internet Archive search documents do not consistently expose licence
+        metadata, so each candidate is checked through the official metadata
+        endpoint before it is shown by the Textual application.
+        """
+        legal = []
+        # Metadata is checked through the official API; cap this pass so a
+        # slow/unresponsive collection cannot make the terminal appear frozen.
+        for movie in list(self.search(query))[:10]:
+            data = self.metadata(movie.id)
+            item_metadata = data.get("metadata", {}) if isinstance(data.get("metadata"), dict) else {}
+            licence = _licence_text(item_metadata)
+            if _is_legal_licence(licence):
+                legal.append(ProviderMovie(movie.id, str(item_metadata.get("title") or movie.title), self.name,
+                                           year=_year(item_metadata.get("year") or item_metadata.get("date")),
+                                           overview=str(item_metadata.get("description") or ""),
+                                           language=str(item_metadata.get("language") or ""),
+                                           metadata={"item": data, "license": licence}))
+        return legal
+
     def details(self, movie: ProviderMovie) -> ProviderMovie:
         data = self.metadata(movie.id)
         metadata = data.get("metadata", {}) if isinstance(data.get("metadata"), dict) else {}
@@ -72,13 +94,16 @@ class InternetArchiveExtension(ProviderExtension):
         candidates = [item for item in files if isinstance(item, dict) and _is_mp4(item) and item.get("name")]
         if not candidates:
             return []
-        selected = max(candidates, key=_quality)
-        url = _download_url(movie.id, str(selected["name"]))
         subtitles = [_download_url(movie.id, str(item["name"])) for item in files if isinstance(item, dict) and _is_subtitle(item) and item.get("name")]
-        accessible = self._accessible(url)
         item_metadata = data.get("metadata", {}) if isinstance(data.get("metadata"), dict) else {}
         language = movie.language or str(item_metadata.get("language") or "")
-        return [PlaybackSource(f"internet-archive:{movie.id}", self.name, movie.title, url, kind="public_domain", quality=_quality_label(selected), language=language, subtitles=subtitles, authorized=True, playable=accessible, metadata={"identifier": movie.id, "license": item_metadata.get("license")})]
+        licence = _licence_text(item_metadata)
+        return [PlaybackSource(f"internet-archive:{movie.id}:{index}", self.name, movie.title,
+                               _download_url(movie.id, str(item["name"])), kind="public_domain",
+                               quality=_quality_label(item), language=language, subtitles=subtitles,
+                               authorized=True, playable=self._accessible(_download_url(movie.id, str(item["name"]))),
+                               metadata={"identifier": movie.id, "license": licence})
+                for index, item in enumerate(sorted(candidates, key=_quality, reverse=True))]
 
     def metadata(self, identifier: str) -> dict:
         try:
@@ -139,3 +164,17 @@ def _year(value: object) -> int | None:
         return int(str(value)[:4]) if value else None
     except ValueError:
         return None
+
+
+def _licence_text(metadata: dict) -> str:
+    value = metadata.get("license") or metadata.get("licence") or metadata.get("rights") or ""
+    if isinstance(value, list):
+        return "; ".join(str(item) for item in value)
+    return str(value)
+
+
+def _is_legal_licence(value: str) -> bool:
+    normalized = value.casefold()
+    return any(marker in normalized for marker in (
+        "public domain", "creative commons", "creativecommons.org", "cc0", "cc-by", "cc by",
+    ))
