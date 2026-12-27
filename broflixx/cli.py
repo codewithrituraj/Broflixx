@@ -11,6 +11,7 @@ from rich.table import Table
 from broflixx.extension import PlaybackSource
 from broflixx.config import load_settings
 from broflixx.downloads import download_source
+from broflixx.env import load_environment
 from broflixx.library import MovieLibrary
 from broflixx.models import Movie, Video
 from broflixx.movie_api import MovieAPIError, TMDBClient
@@ -29,6 +30,7 @@ NOTICE = "Use only official or legal sources. Do not scrape piracy sites or bypa
 
 @app.callback(invoke_without_command=True)
 def main(ctx: typer.Context) -> None:
+    load_environment()
     logging.basicConfig(level=logging.WARNING)
     if ctx.invoked_subcommand is None:
         console.print(Panel.fit("[bold cyan]Broflixx[/bold cyan]\nUniversal Movie Discovery & Terminal Playback\n\n" + NOTICE))

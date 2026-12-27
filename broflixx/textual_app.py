@@ -18,6 +18,7 @@ except ImportError:  # Older Textual releases expose it as `worker`.
 
 from broflixx.extension import PlaybackSource, ProviderMovie
 from broflixx.config import load_settings, save_settings
+from broflixx.env import load_environment
 from broflixx.library import MovieLibrary
 from broflixx.models import Movie, Video
 from broflixx.movie_api import MovieAPIError, TMDBClient
@@ -335,6 +336,7 @@ def _year(value: str) -> int | None:
 
 
 def run() -> None:
+    load_environment()
     BroflixxApp().run()
 
 

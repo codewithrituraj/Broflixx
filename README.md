@@ -149,6 +149,15 @@ export TMDB_API_KEY="your_tmdb_key"   # optional legal-availability fallback
 broflixx
 ```
 
+For persistent configuration, create a local `.env` file in the project directory. It is ignored by Git and loaded automatically by both `broflixx` and `moviecheck`:
+
+```dotenv
+TMDB_API_KEY=your_tmdb_key
+YOUTUBE_API_KEY=your_youtube_key
+```
+
+Keep this file private. Do not commit API keys or put them in Python source code. Shell variables take precedence over `.env` values.
+
 If no qualifying Internet Archive film is found, Broflixx uses TMDB for metadata and its watch-provider data for India. TMDB's provider links are powered by JustWatch; Broflixx does not download copyrighted films from those services. TMDB and JustWatch are credited for that availability information.
 
 The older Typer/Rich commands remain available as `moviecheck`, for example `moviecheck providers test` and `moviecheck play /path/to/movie.mkv`.
