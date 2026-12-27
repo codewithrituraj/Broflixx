@@ -11,3 +11,5 @@ venv/
 .DS_Store
 .env
 .broflixx/
+cloudstream-bridge/build/
+cloudstream-bridge/.gradle/

@@ -38,6 +38,7 @@ class ProviderExtension(ABC):
     name = "unknown"
     version = "1.0.0"
     content_types: tuple[str, ...] = ("movie",)
+    enabled_by_default = True
 
     @abstractmethod
     def search(self, query: str) -> Sequence[ProviderMovie]:

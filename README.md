@@ -103,6 +103,18 @@ broflixx open-source youtube:VIDEO_ID
 
 YouTube and Dailymotion results are shown as `official_link` sources when no direct authorized stream is available. Use `open-source` to open them in the default browser. `play-source` accepts only sources marked playable and never sends external page URLs to MPV.
 
+### Optional CloudStream JVM bridge
+
+Broflixx includes an opt-in bridge contract in `cloudstream-bridge/`. It is a separate Kotlin/JVM JSON-lines process, not a copy of the Android CloudStream app. It has no bundled providers and remains disabled unless you explicitly configure an approved adapter and enable `cloudstream-jvm-bridge`:
+
+```bash
+export BROFLIXX_CLOUDSTREAM_BRIDGE='["cloudstream-bridge/build/install/broflixx-cloudstream-bridge/bin/broflixx-cloudstream-bridge"]'
+broflixx providers enable cloudstream-jvm-bridge
+broflixx providers test
+```
+
+The bridge rejects unapproved, unverified, invalid, or non-HTTP(S)/file sources. Review any adapter before enabling it. CloudStream is GPL-3.0; see `cloudstream-bridge/LICENSE-NOTICE.md` and comply with its license if you separately build or distribute CloudStream-based components.
+
 ## Tests and build
 
 ```bash

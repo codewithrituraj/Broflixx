@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from broflixx.extension import PlaybackSource, ProviderExtension, ProviderMovie
+from broflixx.cloudstream_bridge import CloudStreamBridgeExtension
 from broflixx.providers.archive import InternetArchiveExtension, InternetArchiveProvider
 from broflixx.providers.dailymotion import DailymotionExtension
 from broflixx.providers.local import LocalFilesExtension
@@ -71,7 +72,7 @@ class ProviderManager:
         self._discover_installed()
 
     def _register_builtins(self) -> None:
-        for extension in [LocalFilesExtension(), InternetArchiveExtension(), YouTubeExtension(), DailymotionExtension()]:
+        for extension in [LocalFilesExtension(), InternetArchiveExtension(), YouTubeExtension(), DailymotionExtension(), CloudStreamBridgeExtension()]:
             self.extensions[slug(extension.name)] = extension
 
     def _discover_installed(self) -> None:
@@ -94,7 +95,7 @@ class ProviderManager:
 
     def is_enabled(self, provider_id: str) -> bool:
         extension = self.extensions.get(provider_id)
-        default = not isinstance(extension, _EntryPointExtension)
+        default = bool(getattr(extension, "enabled_by_default", True)) and not isinstance(extension, _EntryPointExtension)
         return self.settings.get(provider_id, default) is not False
 
     def set_enabled(self, provider_id: str, enabled: bool) -> bool:
